@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ETF资金监控工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap');
+
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+        [contenteditable]:focus {
+            outline: 1px dashed #ff3e3e;
+            background: rgba(255,255,255,0.05);
+        }
+        .no-export { user-select: none; }
+
+        /* ── 顶部Tab切换栏 ── */
+        .tab-switch-bar {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: #0b1120;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            padding: 10px 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .mode-btn {
+            padding: 7px 20px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: all 0.2s;
+            background: transparent;
+            color: #64748b;
+        }
+        .mode-btn:hover { background: rgba(255,255,255,0.05); color: #94a3b8; }
+        .mode-btn.active-yesterday {
+            background: rgba(239,68,68,0.15);
+            border-color: rgba(239,68,68,0.3);
+            color: #f87171;
+        }
+        .mode-btn.active-intraday {
+            background: rgba(255,165,0,0.15);
+            border-color: rgba(255,165,0,0.3);
+            color: #ffb347;
+        }
+
+        /* ═══════════════════════════════
+           昨日视图：卡片样式
+        ═══════════════════════════════ */
+        .card-bg {
+            background-color: rgb(30, 41, 59);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            position: relative;
+        }
+        .highlight-text { color: #fbbf24; }
+        .trend-up   { color: #f87171; }
+        .trend-down { color: #4ade80; }
+
+        .card-etf-btn {
+            position: absolute;
+            bottom: 14px;
+            right: 14px;
+            background: rgba(59,130,246,0.15);
+            color: #60a5fa;
+            border: 1px solid rgba(59,130,246,0.3);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+            z-index: 10;
+        }
+        .card-etf-btn:hover { background: rgba(59,130,246,0.3); color: #93c5fd; }
+
+        .btn-action {
+            padding: 8px 20px;
+            border-radius: 9999px;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            border: none;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .btn-action:hover { filter: brightness(1.15); transform: scale(1.03); }
+
+        /* ═══════════════════════════════
+           盘中视图：渐变卡片样式
+           （完全参照盘中机构申赎榜单.html）
+        ═══════════════════════════════ */
+        body.pcs-mode {
+            background-color: #08090f;
+            color: #ffffff;
+        }
+
+        /* 截图区域 */
+        #capture-area {
+            background-color: #08090f;
+            padding: 32px 20px;
+        }
+
+        .gradient-card {
+            background: linear-gradient(160deg, #1a1c2e 0%, #0d0f1a 100%);
+            position: relative;
+            border-width: 2px;
+            border-style: solid;
+            transition: all 0.3s ease;
+        }
+        .status-tag {
+            background: rgba(255, 165, 0, 0.15);
+            color: #ffb347;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 900;
+            border: 1px solid rgba(255, 165, 0, 0.3);
+            text-transform: uppercase;
+        }
+        .value-gold    { color: #ffcc00; text-shadow: 0 0 10px rgba(255, 204, 0, 0.3); }
+        .value-up      { color: #ff4d4d; }
+        .value-down    { color: #00fa9a; }
+        .value-neutral { color: #ffffff; }
+
+        /* 盘中工具栏（参照文件中样式） */
+        .pcs-toolbar {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: rgba(0,0,0,0.80);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid rgb(31,41,55);
+            padding: 16px;
+            display: flex;
+            justify-content: center;
+            gap: 16px;
+        }
+        .pcs-btn {
+            transition: all 0.2s;
+        }
+        .pcs-btn:hover {
+            filter: brightness(1.2);
+            transform: scale(1.05);
+        }
+
+        /* 盘中卡片内数据格 */
+        .pcs-data-cell {
+            background: rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        .pcs-data-label {
+            color: #64748b;
+            font-size: 10px;
+            font-weight: 700;
+            margin-bottom: 2px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        /* 盘中视图卡片选择按钮 */
+        .card-select-btn {
+            position: absolute;
+            bottom: 12px;
+            right: 12px;
+            background: rgba(255,165,0,0.15);
+            color: #ffb347;
+            border: 1px solid rgba(255,165,0,0.3);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+            z-index: 10;
+        }
+        .card-select-btn:hover { background: rgba(255,165,0,0.3); }
+
+        /* 盘中弹窗样式 */
+        .modal-intraday {
+            background: linear-gradient(160deg, #1a1c2e 0%, #0d0f1a 100%);
+            border: 1px solid rgba(255,255,255,0.15);
+        }
+        .modal-intraday .etf-thead { background: #1a1c2e; }
+        .modal-intraday .etf-row.selected {
+            background: rgba(255,165,0,0.15);
+            border: 1px solid rgba(255,165,0,0.3);
+        }
+        .modal-intraday .etf-modal-confirm-btn {
+            background: linear-gradient(135deg, #ff6b35, #f7931e);
+        }
+        .modal-intraday .etf-modal-confirm-btn:hover { filter: brightness(1.1); }
+        .modal-intraday .etf-modal-confirm-btn:disabled {
+            background: #334155; color: #64748b; cursor: not-allowed;
+        }
+
+        /* 盘中视图边框颜色 */
+        .border-red-500\/40    { border-color: rgba(239,68,68,0.4); }
+        .border-blue-500\/40   { border-color: rgba(59,130,246,0.4); }
+        .border-green-500\/40  { border-color: rgba(34,197,94,0.4); }
+        .border-purple-500\/40 { border-color: rgba(168,85,247,0.4); }
+        .border-yellow-500\/40 { border-color: rgba(234,179,8,0.4); }
+        .border-pink-500\/40   { border-color: rgba(236,72,153,0.4); }
+
+        /* ═══════════════════════════════
+           昨日视图：弹窗
+        ═══════════════════════════════ */
+        .etf-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.8);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        .etf-modal-overlay.active { display: flex; }
+        .etf-modal {
+            background: #1e293b;
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 16px;
+            width: 720px;
+            max-height: 82vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+        }
+        .etf-modal-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .etf-modal-body   { overflow-y: auto; flex: 1; padding: 8px 14px; }
+        .etf-modal-footer { padding: 14px 20px; border-top: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
+
+        .etf-thead {
+            display: flex;
+            align-items: center;
+            padding: 6px 10px;
+            font-size: 11px;
+            color: #64748b;
+            font-weight: 600;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+            margin-bottom: 4px;
+            gap: 10px;
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #1e293b;
+        }
+        .etf-row {
+            display: flex;
+            align-items: center;
+            padding: 7px 10px;
+            border-radius: 8px;
+            transition: background 0.15s;
+            gap: 10px;
+            font-size: 13px;
+        }
+        .etf-row:hover { background: rgba(255,255,255,0.05); }
+        .etf-row .cb    { width: 16px; height: 16px; flex-shrink: 0; cursor: pointer; accent-color: #3b82f6; }
+        .etf-row .rank  { color: #64748b; font-size: 12px; width: 26px; flex-shrink: 0; text-align: center; }
+        .etf-row .iname { color: #e2e8f0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
+        .etf-row .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; white-space: nowrap; flex-shrink: 0; }
+        .etf-row .flow  { width: 75px; text-align: right; flex-shrink: 0; font-weight: 700; font-size: 13px; }
+        .etf-row .pct   { width: 55px; text-align: right; flex-shrink: 0; font-weight: 600; font-size: 12px; }
+        .etf-row .num   { width: 70px; text-align: right; flex-shrink: 0; font-weight: 700; font-size: 13px; }
+        .pct-pos { color: #f87171; }
+        .pct-neg { color: #4ade80; }
+        .etf-row.selected { background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); }
+
+        .etf-row .etf-chip {
+            font-size: 10px; padding: 2px 8px; border-radius: 10px;
+            border: 1px solid; white-space: nowrap; margin-left: 4px;
+        }
+        .etf-row .etf-chip.loading {
+            background: rgba(255,255,255,0.05); color: #94a3b8; border-color: transparent;
+        }
+
+        .etf-modal-confirm-btn {
+            width: 100%;
+            background: #3b82f6;
+            color: white;
+            font-size: 15px;
+            font-weight: 700;
+            padding: 12px;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .etf-modal-confirm-btn:hover { background: #2563eb; }
+        .etf-modal-confirm-btn:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
+        .etf-modal-close { background: none; border: none; color: #64748b; font-size: 22px; cursor: pointer; padding: 0; line-height: 1; }
+        .etf-modal-close:hover { color: #f1f5f9; }
+        .etf-loading { text-align: center; color: #64748b; padding: 40px 0; font-size: 14px; }
+        .spinner {
+            display: inline-block; width: 18px; height: 18px;
+            border: 2px solid #334155; border-top-color: #3b82f6;
+            border-radius: 50%; animation: spin 0.8s linear infinite;
+            margin-right: 8px; vertical-align: middle;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── 截图隐藏逻辑 ── */
+        .is-exporting .no-export { display: none !important; }
+    </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════
+     顶部Tab切换栏（截图时隐藏）
+════════════════════════════════════════════════════════ -->
+<div class="tab-switch-bar no-export" id="tabSwitchBar">
+    <span style="font-size:12px;color:#334155;font-weight:700;margin-right:4px;">📊</span>
+    <button class="mode-btn active-yesterday" id="btnYesterday" onclick="switchMode('yesterday')">昨日资金监控</button>
+    <button class="mode-btn" id="btnIntraday" onclick="switchMode('intraday')">盘中资金监控</button>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     昨日资金监控视图
+════════════════════════════════════════════════════════ -->
+<div id="viewYesterday">
+
+    <!-- 操作按钮（截图时隐藏） -->
+    <div class="no-export flex justify-center gap-4 py-6" id="yesterdayToolbar">
+        <button onclick="addYesterdayCard()" class="btn-action bg-blue-600 text-white">
+            <span>➕</span> 添加项目
+        </button>
+        <button onclick="exportYesterday()" class="btn-action bg-red-600 text-white">
+            <span>📸</span> 保存为高清图片
+        </button>
+    </div>
+
+    <!-- 截图区域 -->
+    <div id="captureYesterday" class="w-full max-w-2xl mx-auto px-4 pb-20">
+        <div class="w-full mb-8 text-center">
+            <h1 class="text-4xl font-black italic tracking-tighter mb-1">
+                <span class="text-red-500" contenteditable="true">4月10日</span>
+                <span contenteditable="true">机构资金监控</span>
+            </h1>
+            <p class="text-slate-400 text-lg border-b border-slate-700 pb-4" contenteditable="true">谁在被机构疯狂扫货？一眼看透资金动向</p>
+        </div>
+
+        <div id="yesterdayCardContainer" class="space-y-6">
+
+            <!-- 卡片1 -->
+            <div class="card-bg rounded-2xl overflow-hidden shadow-2xl border-l-8 border-red-500 group">
+                <button onclick="this.parentElement.remove()" class="no-export absolute top-2 right-2 text-slate-500 hover:text-red-500 text-xl p-2 transition">✕</button>
+                <button class="card-etf-btn no-export" onclick="openYesterdayModal(this)">📋 ETF列表</button>
+                <div class="p-5">
+                    <div class="flex justify-between items-start mb-4 pr-8">
+                        <div>
+                            <span class="text-xs text-slate-400 mb-1 block" contenteditable="true">中证工程机械主题指数</span>
+                            <h2 class="text-2xl font-bold text-white" contenteditable="true">工程机械 ETF</h2>
+                        </div>
+                        <div class="bg-red-500/20 text-red-500 px-3 py-1 rounded text-sm font-bold flex items-center">
+                            <span class="mr-1">🔥</span><span contenteditable="true">连续流入</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-4 mb-4 text-center">
+                        <div class="bg-slate-800/50 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">今日流入(亿份)</p>
+                            <p class="text-2xl font-black highlight-text" contenteditable="true">0.12</p>
+                        </div>
+                        <div class="bg-slate-800/50 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">7日变动</p>
+                            <p class="text-2xl font-black trend-up" contenteditable="true">+14.12%</p>
+                        </div>
+                        <div class="bg-slate-800/50 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">30日变动</p>
+                            <p class="text-2xl font-black trend-up" contenteditable="true">+88.42%</p>
+                        </div>
+                    </div>
+                    <div class="text-sm text-slate-300 italic flex items-center">
+                        <span class="mr-2">🔥</span>
+                        <span contenteditable="true">机构大幅流入榜 No.21，热度持续飙升</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 卡片2 -->
+            <div class="card-bg rounded-2xl overflow-hidden shadow-2xl border-l-8 border-orange-500 group">
+                <button onclick="this.parentElement.remove()" class="no-export absolute top-2 right-2 text-slate-500 hover:text-red-500 text-xl p-2 transition">✕</button>
+                <button class="card-etf-btn no-export" onclick="openYesterdayModal(this)">📋 ETF列表</button>
+                <div class="p-5">
+                    <div class="flex justify-between items-start mb-4 pr-8">
+                        <div>
+                            <span class="text-xs text-slate-400 mb-1 block" contenteditable="true">标普石油天然气勘探及生产精选</span>
+                            <h2 class="text-2xl font-bold text-white" contenteditable="true">标普油气 ETF</h2>
+                        </div>
+                        <div class="bg-orange-500/20 text-orange-500 px-3 py-1 rounded text-sm font-bold flex items-center">
+                            <span class="mr-1">🔥</span><span contenteditable="true">21连进</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-4 mb-4 text-center">
+                        <div class="bg-slate-800/50 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">今日流入(亿份)</p>
+                            <p class="text-2xl font-black highlight-text" contenteditable="true">2.37</p>
+                        </div>
+                        <div class="bg-slate-800/50 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">7日变动</p>
+                            <p class="text-2xl font-black trend-up" contenteditable="true">+3.42%</p>
+                        </div>
+                        <div class="bg-slate-800/50 p-3 rounded-lg">
+                            <p class="text-xs text-slate-400">30日变动</p>
+                            <p class="text-2xl font-black trend-up" contenteditable="true">+12.37%</p>
+                        </div>
+                    </div>
+                    <div class="text-sm text-slate-300 italic flex items-center">
+                        <span class="mr-2">🛢️</span>
+                        <span contenteditable="true">嘉实油气获21连进，能源周期逻辑稳固</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="w-full mt-8 mb-4">
+            <div class="bg-slate-900/50 border border-slate-800 p-4 rounded-xl text-[10px] text-slate-500 text-center leading-relaxed">
+                数据来源：机构资金监控平台。本内容仅供参考，不构成投资建议。市场有风险，入市需谨慎。
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     盘中资金监控视图
+     样式完全参照"盘中机构申赎榜单.html"
+════════════════════════════════════════════════════════ -->
+<div id="viewIntraday" style="display:none">
+
+    <!-- 工具栏（截图时隐藏，参照参考文件样式） -->
+    <div class="pcs-toolbar no-export">
+        <button onclick="addIntradayCard()" class="pcs-btn bg-blue-600 text-white px-4 py-2 rounded-full text-sm font-bold shadow-lg">
+            ➕ 新增项目
+        </button>
+        <button onclick="exportIntraday()" class="pcs-btn bg-red-600 text-white px-4 py-2 rounded-full text-sm font-bold shadow-lg">
+            📸 保存高清图片
+        </button>
+    </div>
+
+    <!-- 截图区域（id必须是capture-area，html2canvas通过data-html2canvas-ignore隐藏按钮） -->
+    <div id="capture-area" class="max-w-xl mx-auto">
+
+        <!-- Header -->
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-black italic tracking-tighter mb-2" contenteditable="true">
+                <span class="text-red-550">3月20日</span>
+                <span class="text-white">盘中机构资金监控</span>
+            </h1>
+            <p class="text-gray-400 text-sm tracking-widest font-bold" contenteditable="true">谁在被机构疯狂扫货？一眼看透资金动向</p>
+        </header>
+
+        <!-- 卡片容器 -->
+        <div id="card-container" class="space-y-6">
+
+            <!-- 卡片模板（参照参考文件） -->
+            <div class="gradient-card rounded-3xl p-6 shadow-2xl border-red-500/40">
+                <!-- 右上角：TOP标签 + 删除按钮 -->
+                <div class="flex justify-between items-start mb-5">
+                    <div>
+                        <p class="text-gray-500 text-xs font-bold mb-1 tracking-wider" contenteditable="true">中证科技50指数</p>
+                        <h3 class="text-2xl font-black text-white" contenteditable="true">科技50 ETF</h3>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="status-tag" contenteditable="true">TOP 1</span>
+                        <!-- 删除按钮：data-html2canvas-ignore让html2canvas自动隐藏 -->
+                        <button data-html2canvas-ignore="true" onclick="removeCard(this)" class="no-export text-gray-500 hover:text-red-500 transition-colors p-1">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 三格数据 -->
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="pcs-data-cell py-3 rounded-xl">
+                        <p class="pcs-data-label">涨幅</p>
+                        <p class="text-xl font-black value-down change-color" contenteditable="true" oninput="handlePriceColor(this)">-0.66%</p>
+                    </div>
+                    <div class="pcs-data-cell py-3 rounded-xl">
+                        <p class="pcs-data-label">净申购(亿份)</p>
+                        <p class="text-xl font-black value-gold" contenteditable="true">0.78</p>
+                    </div>
+                    <div class="pcs-data-cell py-3 rounded-xl">
+                        <p class="pcs-data-label">流入%</p>
+                        <p class="text-xl font-black text-white" contenteditable="true">+7.26%</p>
+                    </div>
+                </div>
+
+                <!-- 选择数据按钮 -->
+                <button class="card-select-btn no-export" data-html2canvas-ignore="true" onclick="openIntradayModal(this)">📋 选择数据</button>
+
+                <!-- 底部提示 -->
+                <div class="mt-5 pt-4 border-t border-white/10 flex items-start text-xs text-gray-400 font-medium leading-relaxed">
+                    <span class="mr-2">💡</span>
+                    <span contenteditable="true">主力资金连续3日净流入，科技龙头热度持续攀升，建议关注底部机会。</span>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Footer -->
+        <footer class="mt-12 text-center border-t border-white/10 pt-6">
+            <p class="text-gray-600 text-[10px] font-bold" contenteditable="true">
+                数据来源：机构资金监控平台。本内容仅供参考，不构成投资建议。市场有风险，入市需谨慎。
+            </p>
+        </footer>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     昨日视图 ETF 弹窗
+════════════════════════════════════════════════════════ -->
+<div class="etf-modal-overlay" id="yesterdayModalOverlay" onclick="if(event.target===this)closeYesterdayModal()">
+    <div class="etf-modal">
+        <div class="etf-modal-header">
+            <div>
+                <div style="font-size:15px;font-weight:700;color:#f1f5f9;">📈 今日大幅流入榜</div>
+                <div style="font-size:11px;color:#64748b;margin-top:3px;">勾选一行 → 自动获取ETF产品 → 确认填充</div>
+            </div>
+            <button class="etf-modal-close no-export" onclick="closeYesterdayModal()">×</button>
+        </div>
+        <div class="etf-modal-body" id="yesterdayModalBody">
+            <div class="etf-loading"><span class="spinner"></span>正在加载数据...</div>
+        </div>
+        <div class="etf-modal-footer">
+            <button class="etf-modal-confirm-btn no-export" id="yesterdayConfirmBtn" onclick="confirmYesterdaySelection()" disabled>✅ 请先勾选一行</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     盘中视图 ETF 弹窗（橙色主题）
+════════════════════════════════════════════════════════ -->
+<div class="etf-modal-overlay" id="intradayModalOverlay" onclick="if(event.target===this)closeIntradayModal()">
+    <div class="etf-modal modal-intraday">
+        <div class="etf-modal-header">
+            <div>
+                <div style="font-size:15px;font-weight:700;color:#f1f5f9;">📋 盘中申购榜（按净申购排序）</div>
+                <div style="font-size:11px;color:#64748b;margin-top:3px;">勾选一行 → 自动匹配ETF → 确认填充</div>
+            </div>
+            <button class="etf-modal-close no-export" onclick="closeIntradayModal()">×</button>
+        </div>
+        <div class="etf-modal-body" id="intradayModalBody">
+            <div class="etf-loading"><span class="spinner"></span>正在加载数据...</div>
+        </div>
+        <div class="etf-modal-footer">
+            <button class="etf-modal-confirm-btn no-export" id="intradayConfirmBtn" onclick="confirmIntradaySelection()" disabled>✅ 请先勾选一行</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  ETF数据 API 配置
+// ══════════════════════════════════════════════════════════════
+const ETF_API_BASE = 'https://etf.deepq.tech';
+const CORS_PROXIES = ['', 'https://api.allorigins.win/raw?url=', 'https://corsproxy.io/?'];
+
+async function fetchWithCors(url, options = {}) {
+    for (const proxy of CORS_PROXIES) {
+        try {
+            const targetUrl = proxy ? proxy + encodeURIComponent(url) : url;
+            const resp = await fetch(targetUrl, { timeout: 10000, ...options });
+            if (resp.ok) return await resp.json();
+        } catch (e) { /* try next */ }
+    }
+    throw new Error('所有CORS代理均失败');
+}
+
+// ══════════════════════════════════════════════════════════════
+//  视图切换
+// ══════════════════════════════════════════════════════════════
+function switchMode(mode) {
+    if (mode === 'yesterday') {
+        document.getElementById('viewYesterday').style.display = '';
+        document.getElementById('viewIntraday').style.display = 'none';
+        document.body.classList.remove('pcs-mode');
+        document.getElementById('btnYesterday').className = 'mode-btn active-yesterday';
+        document.getElementById('btnIntraday').className = 'mode-btn';
+    } else {
+        document.getElementById('viewYesterday').style.display = 'none';
+        document.getElementById('viewIntraday').style.display = '';
+        document.body.classList.add('pcs-mode');
+        document.getElementById('btnYesterday').className = 'mode-btn';
+        document.getElementById('btnIntraday').className = 'mode-btn active-intraday';
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  昨日视图：数据加载
+// ══════════════════════════════════════════════════════════════
+let yesterdayInflowList = [];
+let yesterdayMappings = [];
+let yesterdayMappingCache = {};
+
+async function loadYesterdayData() {
+    const data = await fetchWithCors(`${ETF_API_BASE}/etf/share_change?sort_field=change_percentage&sort_order=desc`);
+    const zengchiList = data?.data?.zengchi_list || [];
+    yesterdayInflowList = [];
+    for (let i = 0; i < zengchiList.length; i++) {
+        const item = zengchiList[i];
+        if (item.change_amount > 0) {
+            yesterdayInflowList.push(parseYesterdayItem(item, i + 1));
+        }
+    }
+}
+
+async function loadYesterdayMappings() {
+    if (yesterdayMappings.length > 0) return;
+    try {
+        const data = await fetchWithCors(`${ETF_API_BASE}/etf/index_mapping/all_mappings`);
+        yesterdayMappings = data?.data?.mappings || [];
+        for (const m of yesterdayMappings) {
+            yesterdayMappingCache[m.index_name] = m.etfs || [];
+        }
+    } catch (e) { /* silently fail */ }
+}
+
+function parseYesterdayItem(item, rank) {
+    let badge = '';
+    const consecutive_days = item.consecutive_days || 0;
+    const change_pct = item.change_percentage || 0;
+    const index_change = item.index_change || 0;
+    if (consecutive_days >= 5) badge = `${consecutive_days}连进`;
+    else if (consecutive_days === 3 && (index_change > 3 || change_pct > 5)) badge = '加速助推';
+
+    const change_amount = item.change_amount || 0;
+    const flow = change_amount > 0 ? `+${change_amount.toFixed(2)}` : change_amount.toFixed(2);
+    const flow_pct = change_pct > 0 ? `+${change_pct.toFixed(2)}%` : `${change_pct.toFixed(2)}%`;
+    const p7 = item.seven_day_change_percentage || 0;
+    const p30 = item.thirty_day_change_percentage || 0;
+
+    return {
+        rank, indexName: item['跟踪指数'] || '', code: item['代码'] || '', badge,
+        flow, flowPercent: flow_pct,
+        consecutiveDays: String(consecutive_days),
+        p7: p7 > 0 ? `+${p7.toFixed(2)}%` : `${p7.toFixed(2)}%`,
+        p30: p30 > 0 ? `+${p30.toFixed(2)}%` : `${p30.toFixed(2)}%`,
+    };
+}
+
+// ── 昨日视图：弹窗 ──
+let yesterdayCurrentCard = null;
+let yesterdaySelectedIdx = -1;
+
+async function openYesterdayModal(btn) {
+    yesterdayCurrentCard = btn.closest('.card-bg');
+    yesterdaySelectedIdx = -1;
+    const overlay = document.getElementById('yesterdayModalOverlay');
+    const body    = document.getElementById('yesterdayModalBody');
+    overlay.classList.add('active');
+    body.innerHTML = '<div class="etf-loading"><span class="spinner"></span>正在从服务器获取数据...</div>';
+    document.getElementById('yesterdayConfirmBtn').disabled = true;
+    document.getElementById('yesterdayConfirmBtn').textContent = '✅ 请先勾选一行';
+
+    try {
+        await Promise.all([loadYesterdayData(), loadYesterdayMappings()]);
+        renderYesterdayTable();
+    } catch (err) {
+        body.innerHTML = `<div class="etf-loading" style="color:#f87171">❌ 获取数据失败: ${err.message}</div>`;
+    }
+}
+
+function renderYesterdayTable() {
+    const body = document.getElementById('yesterdayModalBody');
+    body.innerHTML = '';
+
+    const thead = document.createElement('div');
+    thead.className = 'etf-thead';
+    thead.innerHTML = `
+        <span style="width:16px"></span><span class="rank" style="width:26px"></span>
+        <span class="iname" style="flex:1">指数名称</span>
+        <span class="flow" style="width:75px;text-align:right">流入(亿份)</span>
+        <span class="pct" style="width:55px;text-align:right">流入%</span>
+        <span class="pct" style="width:55px;text-align:right">7日%</span>
+        <span class="pct" style="width:62px;text-align:right">30日%</span>`;
+    body.appendChild(thead);
+
+    yesterdayInflowList.forEach((item, idx) => {
+        const badgeHtml = item.badge ? `<span class="badge" style="background:rgba(239,68,68,0.15);color:#f87171">${item.badge}</span>` : '';
+        const flowPctClass = item.flowPercent.startsWith('+') ? 'pct-pos' : 'pct-neg';
+        const p7Class = item.p7.startsWith('+') ? 'pct-pos' : 'pct-neg';
+        const p30Class = item.p30.startsWith('+') ? 'pct-pos' : 'pct-neg';
+        const row = document.createElement('div');
+        row.className = 'etf-row';
+        row.dataset.idx = idx;
+        row.innerHTML = `
+            <input type="radio" name="y-etf" class="cb" onclick="handleYesterdaySelect(${idx})" />
+            <span class="rank">${item.rank}.</span>
+            <span class="iname">${item.indexName}${badgeHtml}<span class="etf-chip" id="y-chip-${idx}" style="display:none"></span></span>
+            <span class="flow highlight-text">${item.flow}</span>
+            <span class="pct ${flowPctClass}">${item.flowPercent}</span>
+            <span class="pct ${p7Class}">${item.p7}</span>
+            <span class="pct ${p30Class}">${item.p30}</span>`;
+        body.appendChild(row);
+    });
+}
+
+async function handleYesterdaySelect(idx) {
+    yesterdaySelectedIdx = idx;
+    document.querySelectorAll('.etf-row').forEach((r, i) => r.classList.toggle('selected', i === idx));
+    document.querySelectorAll('.etf-chip').forEach(c => { if (!c.dataset.sel) c.style.display = 'none'; });
+
+    const item = yesterdayInflowList[idx];
+    const chip = document.getElementById(`y-chip-${idx}`);
+    chip.style.display = '';
+    chip.className = 'etf-chip loading';
+    chip.textContent = '⏳ 加载中...';
+    chip.dataset.sel = '1';
+
+    let matched = yesterdayMappingCache[item.indexName];
+    if (!matched) {
+        for (const key of Object.keys(yesterdayMappingCache)) {
+            if (item.indexName.includes(key) || key.includes(item.indexName)) {
+                matched = yesterdayMappingCache[key]; break;
+            }
+        }
+    }
+    if (matched && matched.length > 0) {
+        matched = matched.sort((a, b) => (b.share || 0) - (a.share || 0));
+        chip.className = 'etf-chip';
+        chip.style.cssText = '';
+        chip.textContent = matched[0].name;
+    } else {
+        chip.className = 'etf-chip';
+        chip.style.cssText = 'background:rgba(248,113,113,0.15);color:#f87171;border-color:rgba(248,113,113,0.3)';
+        chip.textContent = '（未匹配）';
+    }
+    updateYesterdayConfirmBtn();
+
+    // ETF 匹配成功后，异步获取 AI 评语，期间按钮显示"生成评语中..."
+    if (matched && matched.length > 0) {
+        yesterdayAICachedComment = '';
+        const btn = document.getElementById('yesterdayConfirmBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ 生成评语中...';
+        fetchAIMComment(item.flow, item.p7, item.p30, item.badge || '流入').then(comment => {
+            yesterdayAICachedComment = comment;
+            updateYesterdayConfirmBtn();
+        });
+    }
+}
+
+function updateYesterdayConfirmBtn() {
+    const btn = document.getElementById('yesterdayConfirmBtn');
+    const chip = document.getElementById(`y-chip-${yesterdaySelectedIdx}`);
+    const text = chip ? chip.textContent : '';
+    const ok = text && text !== '⏳ 加载中...' && !text.startsWith('（');
+    btn.disabled = !ok;
+    btn.textContent = ok ? `✅ 确认填充：「${text}」` : '✅ 请先勾选一行';
+}
+
+// ── AI 评语生成 ──
+let yesterdayAICachedComment = '';
+let intradayAICachedComment = '';
+
+async function fetchAIMComment(flow, p7, p30, inflowStatus) {
+    const prompt = `根据以下基金资金数据，生成一段20字以内的简短评语（必须纯文字，不要emoji，不要换行，不要加粗）：
+
+今日流入：${flow}
+7日变动：${p7}
+30日变动：${p30}
+流入状态：${inflowStatus}
+
+请直接输出评语内容，格式要求：纯文本，不要任何格式符号。`;
+
+    const AI_PROXY = 'https://ai-comment-proxy.zhongjw.workers.dev';
+    const TIMEOUT_MS = 8000;
+
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+        const resp = await fetch(AI_PROXY, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt }),
+            signal: controller.signal
+        });
+        clearTimeout(timer);
+
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        const reply = json?.reply || json?.data?.reply || '';
+        let comment = reply.trim();
+        comment = comment.replace(/```[\s\S]*?```/g, '').replace(/[*_~`#]/g, '').trim();
+        if (comment) console.log('[AI评语] 获取成功:', comment);
+        return comment || '';
+    } catch (e) {
+        console.warn('[AI评语] 请求失败，跳过评语:', e.message);
+        return '';
+    }
+}
+
+function confirmYesterdaySelection() {
+    if (yesterdaySelectedIdx < 0) return;
+    const item = yesterdayInflowList[yesterdaySelectedIdx];
+    const chip = document.getElementById(`y-chip-${yesterdaySelectedIdx}`);
+    const etfName = chip ? chip.textContent : '';
+    if (!etfName || etfName === '⏳ 加载中...' || etfName.startsWith('（')) return;
+    if (!yesterdayCurrentCard) { closeYesterdayModal(); return; }
+
+    const subtitle = yesterdayCurrentCard.querySelector('.text-xs.text-slate-400');
+    if (subtitle) subtitle.textContent = item.indexName;
+    const badgeWrap = yesterdayCurrentCard.querySelector('[class*="bg-"][class*="/20"]');
+    if (badgeWrap) { const t = badgeWrap.querySelector('span:last-child'); if (t) t.textContent = item.badge || '流入'; }
+    const flowEl = yesterdayCurrentCard.querySelector('.highlight-text');
+    if (flowEl) flowEl.textContent = item.flow;
+    const trends = yesterdayCurrentCard.querySelectorAll('.trend-up, .trend-down');
+    if (trends[0]) {
+        trends[0].textContent = item.p7;
+        trends[0].className = 'text-2xl font-black ' + (item.p7.startsWith('+') ? 'trend-up' : 'trend-down');
+    }
+    if (trends[1]) {
+        trends[1].textContent = item.p30;
+        trends[1].className = 'text-2xl font-black ' + (item.p30.startsWith('+') ? 'trend-up' : 'trend-down');
+    }
+    const titleEl = yesterdayCurrentCard.querySelector('h2.text-2xl');
+    if (titleEl) titleEl.textContent = etfName;
+    // 填充 AI 评语到简短点评位置
+    const commentEl = yesterdayCurrentCard.querySelector('.text-sm.text-slate-300.italic span[contenteditable]');
+    if (commentEl && yesterdayAICachedComment) commentEl.textContent = yesterdayAICachedComment;
+    closeYesterdayModal();
+}
+
+function closeYesterdayModal() {
+    document.getElementById('yesterdayModalOverlay').classList.remove('active');
+    yesterdayCurrentCard = null;
+    yesterdaySelectedIdx = -1;
+    yesterdayAICachedComment = '';
+}
+
+// ── 盘中视图：登录 ──
+let intradaySession = null;
+async function loginForIntraday() {
+    if (intradaySession) return intradaySession;
+    try {
+        const resp = await fetch(`${ETF_API_BASE}/etf/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ username: 'admin', password: 'admin123' }),
+            credentials: 'include'
+        });
+        const setCookie = resp.headers.get('set-cookie') || '';
+        const match = setCookie.match(/session=([^;]+)/);
+        if (match) {
+            intradaySession = 'session=' + match[1];
+        } else {
+            const data = await resp.json();
+            if (data.token) intradaySession = 'token=' + data.token;
+            else if (data.session) intradaySession = 'session=' + data.session;
+        }
+        return intradaySession;
+    } catch (e) { return null; }
+}
+
+// ── 盘中视图：数据加载 ──
+let intradayInflowList = [];
+let intradayMappings = [];
+let intradayMappingCache = {};
+
+async function loadIntradayData() {
+    await loginForIntraday();
+    const headers = {};
+    if (intradaySession) headers['Cookie'] = intradaySession;
+    const data = await fetchWithCors(`${ETF_API_BASE}/etf/realtime_change`, { headers });
+    const rawList = data?.data?.realtime_list1 || [];
+    
+    // 第一步：收集指数名，用于后续查涨幅
+    const indexNames = rawList.map(item => item.index_name || '');
+    
+    // 第二步：批量查涨幅（一次性查所有指数的实时涨跌幅）
+    let changeMap = {};
+    if (indexNames.length > 0) {
+        try {
+            const today = new Date().toISOString().slice(0, 10);
+            const changeData = await fetchWithCors(`${ETF_API_BASE}/etf/batch_index_change`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ codes: indexNames, date: today })
+            });
+            for (const c of (changeData?.data?.list || [])) {
+                if (c.index_name) changeMap[c.index_name] = c;
+            }
+        } catch (e) { /* 涨幅获取失败不影响主体数据 */ }
+    }
+    
+    // 第三步：组装完整数据
+    intradayInflowList = rawList.map((item, i) => {
+        const ch = changeMap[item.index_name] || {};
+        return {
+            rank: i + 1,
+            name: item.index_name || '',
+            code: item.index_code || '',
+            changePct: ch.index_change || 0,
+            netBuy: item.net_purchase || 0,
+            flowPct: item.inflow_percent || 0,
+        };
+    });
+}
+
+async function loadIntradayMappings() {
+    if (intradayMappings.length > 0) return;
+    try {
+        const data = await fetchWithCors(`${ETF_API_BASE}/etf/index_mapping/all_mappings`);
+        intradayMappings = data?.data?.mappings || [];
+        for (const m of intradayMappings) {
+            intradayMappingCache[m.index_name] = m.etfs || [];
+        }
+    } catch (e) { /* silently fail */ }
+}
+
+// ── 盘中视图：弹窗 ──
+let intradayCurrentCard = null;
+let intradaySelectedIdx = -1;
+
+async function openIntradayModal(btn) {
+    intradayCurrentCard = btn.closest('.gradient-card');
+    intradaySelectedIdx = -1;
+    const overlay = document.getElementById('intradayModalOverlay');
+    const body    = document.getElementById('intradayModalBody');
+    overlay.classList.add('active');
+    body.innerHTML = '<div class="etf-loading"><span class="spinner"></span>正在从服务器获取数据...</div>';
+    document.getElementById('intradayConfirmBtn').disabled = true;
+    document.getElementById('intradayConfirmBtn').textContent = '✅ 请先勾选一行';
+
+    try {
+        await Promise.all([loadIntradayData(), loadIntradayMappings()]);
+        renderIntradayTable();
+    } catch (err) {
+        body.innerHTML = `<div class="etf-loading" style="color:#f87171">❌ 获取数据失败: ${err.message}</div>`;
+    }
+}
+
+function renderIntradayTable() {
+    const body = document.getElementById('intradayModalBody');
+    body.innerHTML = '';
+
+    const thead = document.createElement('div');
+    thead.className = 'etf-thead';
+    thead.innerHTML = `
+        <span style="width:16px"></span><span class="rank" style="width:26px"></span>
+        <span class="iname" style="flex:1">ETF名称</span>
+        <span class="flow" style="width:75px;text-align:right">净申购</span>
+        <span class="pct" style="width:55px;text-align:right">净申购%</span>
+        <span class="pct" style="width:62px;text-align:right">涨幅</span>`;
+    body.appendChild(thead);
+
+    intradayInflowList.forEach((item, idx) => {
+        const changeClass = item.changePct > 0 ? 'pct-pos' : item.changePct < 0 ? 'pct-neg' : '';
+        const flowPctClass = item.flowPct > 0 ? 'pct-pos' : item.flowPct < 0 ? 'pct-neg' : '';
+        const netBuyStr = item.netBuy > 0 ? `+${item.netBuy.toFixed(2)}` : item.netBuy.toFixed(2);
+        const flowPctStr = item.flowPct > 0 ? `+${item.flowPct.toFixed(2)}%` : `${item.flowPct.toFixed(2)}%`;
+        const changeStr  = item.changePct > 0 ? `+${item.changePct.toFixed(2)}%` : `${item.changePct.toFixed(2)}%`;
+
+        const row = document.createElement('div');
+        row.className = 'etf-row';
+        row.dataset.idx = idx;
+        row.innerHTML = `
+            <input type="radio" name="i-etf" class="cb" onclick="handleIntradaySelect(${idx})" />
+            <span class="rank">${item.rank}.</span>
+            <span class="iname value-gold">${item.name}<span class="etf-chip" id="i-chip-${idx}" style="display:none"></span></span>
+            <span class="flow value-gold">${netBuyStr}</span>
+            <span class="pct ${flowPctClass}">${flowPctStr}</span>
+            <span class="pct ${changeClass}">${changeStr}</span>`;
+        body.appendChild(row);
+    });
+}
+
+async function handleIntradaySelect(idx) {
+    intradaySelectedIdx = idx;
+    document.querySelectorAll('#intradayModalBody .etf-row').forEach((r, i) => r.classList.toggle('selected', i === idx));
+    document.querySelectorAll('#intradayModalBody .etf-chip').forEach(c => { if (!c.dataset.sel) c.style.display = 'none'; });
+
+    const item = intradayInflowList[idx];
+    const chip = document.getElementById(`i-chip-${idx}`);
+    chip.style.display = '';
+    chip.className = 'etf-chip loading';
+    chip.textContent = '⏳ 加载中...';
+    chip.dataset.sel = '1';
+
+    // 尝试匹配指数名
+    let matched = null;
+    for (const key of Object.keys(intradayMappingCache)) {
+        if (item.name.includes(key) || key.includes(item.name)) {
+            matched = intradayMappingCache[key]; break;
+        }
+    }
+    if (matched && matched.length > 0) {
+        matched = matched.sort((a, b) => (b.share || 0) - (a.share || 0));
+        chip.className = 'etf-chip';
+        chip.style.cssText = 'background:rgba(255,165,0,0.15);color:#ffb347;border-color:rgba(255,165,0,0.3)';
+        chip.textContent = matched[0].name;
+    } else {
+        chip.className = 'etf-chip';
+        chip.style.cssText = 'background:rgba(248,113,113,0.15);color:#f87171;border-color:rgba(248,113,113,0.3)';
+        chip.textContent = '（未匹配）';
+    }
+    updateIntradayConfirmBtn();
+
+    // ETF 匹配成功后，异步获取 AI 评语，期间按钮显示"生成评语中..."
+    if (matched && matched.length > 0) {
+        intradayAICachedComment = '';
+        const btn = document.getElementById('intradayConfirmBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ 生成评语中...';
+        const p7 = (item.changePct > 0 ? '+' : '') + item.changePct.toFixed(2) + '%';
+        fetchAIMComment(
+            (item.netBuy > 0 ? '+' : '') + item.netBuy.toFixed(2) + '亿份',
+            p7,
+            (item.flowPct > 0 ? '+' : '') + item.flowPct.toFixed(2) + '%',
+            '盘中实时'
+        ).then(comment => {
+            intradayAICachedComment = comment;
+            updateIntradayConfirmBtn();
+        });
+    }
+}
+
+function updateIntradayConfirmBtn() {
+    const btn = document.getElementById('intradayConfirmBtn');
+    const chip = document.getElementById(`i-chip-${intradaySelectedIdx}`);
+    const text = chip ? chip.textContent : '';
+    const ok = text && text !== '⏳ 加载中...' && !text.startsWith('（');
+    btn.disabled = !ok;
+    btn.textContent = ok ? `✅ 确认填充：「${text}」` : '✅ 请先勾选一行';
+}
+
+function confirmIntradaySelection() {
+    if (intradaySelectedIdx < 0) return;
+    const item = intradayInflowList[intradaySelectedIdx];
+    if (!intradayCurrentCard) { closeIntradayModal(); return; }
+
+    const chip = document.getElementById(`i-chip-${intradaySelectedIdx}`);
+    const etfName = chip ? chip.textContent : '';
+    const card = intradayCurrentCard;
+
+    // 填充 ETF 名
+    const titleEl = card.querySelector('h3');
+    if (titleEl) titleEl.textContent = etfName && !etfName.startsWith('（') ? etfName : item.name;
+
+    // 填充涨幅
+    const changeEl = card.querySelector('.change-color');
+    if (changeEl) {
+        const str = item.changePct > 0 ? `+${item.changePct.toFixed(2)}%` : `${item.changePct.toFixed(2)}%`;
+        changeEl.textContent = str;
+        handlePriceColor(changeEl);
+    }
+
+    // 填充净申购
+    const goldEl = card.querySelector('.value-gold');
+    if (goldEl) goldEl.textContent = item.netBuy > 0 ? `+${item.netBuy.toFixed(2)}` : item.netBuy.toFixed(2);
+
+    // 填充流入%
+    const flowEls = card.querySelectorAll('.text-xl.font-black.text-white');
+    if (flowEls[0]) {
+        flowEls[0].textContent = item.flowPct > 0 ? `+${item.flowPct.toFixed(2)}%` : `${item.flowPct.toFixed(2)}%`;
+    }
+
+    // 填充 AI 评语
+    const commentEl = card.querySelector('.border-t.border-white\\/10 span[contenteditable]');
+    if (commentEl && intradayAICachedComment) commentEl.textContent = intradayAICachedComment;
+
+    closeIntradayModal();
+}
+
+function closeIntradayModal() {
+    document.getElementById('intradayModalOverlay').classList.remove('active');
+    intradayCurrentCard = null;
+    intradaySelectedIdx = -1;
+    intradayAICachedComment = '';
+}
+
+// ── 昨日视图：添加卡片 ──
+const yesterdayColorSchemes = [
+    { border: 'border-red-500',     bg: 'bg-red-500/20',     text: 'text-red-500'     },
+    { border: 'border-orange-500',   bg: 'bg-orange-500/20',  text: 'text-orange-500'  },
+    { border: 'border-blue-500',     bg: 'bg-blue-500/20',    text: 'text-blue-500'    },
+    { border: 'border-emerald-500',  bg: 'bg-emerald-500/20', text: 'text-emerald-500' },
+    { border: 'border-purple-500',   bg: 'bg-purple-500/20',  text: 'text-purple-500'  },
+];
+let yesterdayColorIdx = 2;
+
+function addYesterdayCard() {
+    const container = document.getElementById('yesterdayCardContainer');
+    const scheme = yesterdayColorSchemes[yesterdayColorIdx % yesterdayColorSchemes.length];
+    yesterdayColorIdx++;
+
+    const card = document.createElement('div');
+    card.className = `card-bg rounded-2xl overflow-hidden shadow-2xl border-l-8 ${scheme.border} group`;
+    card.innerHTML = `
+        <button onclick="this.parentElement.remove()" class="no-export absolute top-2 right-2 text-slate-500 hover:text-red-500 text-xl p-2 transition">✕</button>
+        <button class="card-etf-btn no-export" onclick="openYesterdayModal(this)">📋 ETF列表</button>
+        <div class="p-5">
+            <div class="flex justify-between items-start mb-4 pr-8">
+                <div>
+                    <span class="text-xs text-slate-400 mb-1 block" contenteditable="true">输入指数全名</span>
+                    <h2 class="text-2xl font-bold text-white" contenteditable="true">新 ETF 名称</h2>
+                </div>
+                <div class="${scheme.bg} ${scheme.text} px-3 py-1 rounded text-sm font-bold flex items-center">
+                    <span class="mr-1">🔥</span><span contenteditable="true">流入</span>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-4 mb-4 text-center">
+                <div class="bg-slate-800/50 p-3 rounded-lg">
+                    <p class="text-xs text-slate-400">今日流入(亿份)</p>
+                    <p class="text-2xl font-black highlight-text" contenteditable="true">0.00</p>
+                </div>
+                <div class="bg-slate-800/50 p-3 rounded-lg">
+                    <p class="text-xs text-slate-400">7日变动</p>
+                    <p class="text-2xl font-black trend-up" contenteditable="true">+0.00%</p>
+                </div>
+                <div class="bg-slate-800/50 p-3 rounded-lg">
+                    <p class="text-xs text-slate-400">30日变动</p>
+                    <p class="text-2xl font-black trend-up" contenteditable="true">+0.00%</p>
+                </div>
+            </div>
+            <div class="text-sm text-slate-300 italic flex items-center">
+                <span class="mr-2">💡</span><span contenteditable="true">点击这里输入简短点评</span>
+            </div>
+        </div>`;
+    container.appendChild(card);
+}
+
+// ── 昨日视图：导出图片 ──
+async function exportYesterday() {
+    const area = document.getElementById('captureYesterday');
+    const body = document.body;
+    body.classList.add('is-exporting');
+    setTimeout(async () => {
+        try {
+            const canvas = await html2canvas(area, {
+                backgroundColor: '#0f172a', scale: 2, logging: false, useCORS: true,
+                onclone: cloned => cloned.querySelectorAll('[contenteditable="true"]').forEach(el => el.blur())
+            });
+            const link = document.createElement('a');
+            link.download = `ETF资金流向日报_${new Date().toISOString().slice(0,10)}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        } catch(e) { console.error(e); }
+        body.classList.remove('is-exporting');
+    }, 200);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  盘中视图（参照盘中机构申赎榜单.html）
+// ══════════════════════════════════════════════════════════════
+
+// 边框颜色库
+const borderColors = [
+    'border-red-500/40',
+    'border-blue-500/40',
+    'border-green-500/40',
+    'border-purple-500/40',
+    'border-yellow-500/40',
+    'border-pink-500/40'
+];
+let colorIndex = 1;
+
+// 涨幅颜色逻辑
+function handlePriceColor(el) {
+    const val = el.innerText.trim();
+    el.classList.remove('value-up', 'value-down', 'value-neutral');
+    if (val.startsWith('+')) el.classList.add('value-up');
+    else if (val.startsWith('-')) el.classList.add('value-down');
+    else el.classList.add('value-neutral');
+}
+
+// 重新排名
+function updateRankings() {
+    const tags = document.querySelectorAll('#card-container .status-tag');
+    tags.forEach((tag, index) => {
+        tag.textContent = `TOP ${index + 1}`;
+    });
+}
+
+// 新增卡片（完全参照参考文件模板）
+function addIntradayCard() {
+    const container = document.getElementById('card-container');
+    const template = container.querySelector('.gradient-card');
+    if (!template) return;
+
+    const newCard = template.cloneNode(true);
+
+    // 循环边框颜色
+    borderColors.forEach(cls => newCard.classList.remove(cls));
+    newCard.classList.add(borderColors[colorIndex % borderColors.length]);
+    colorIndex++;
+
+    // 重置内容
+    newCard.querySelector('h3').innerText = "新标的 ETF";
+    newCard.querySelector('.value-gold').innerText = "0.00";
+    const priceEl = newCard.querySelector('.change-color');
+    priceEl.innerText = "0.00%";
+    handlePriceColor(priceEl);
+    // 流入% 也重置
+    const flowEls = newCard.querySelectorAll('.text-xl.font-black.text-white');
+    if (flowEls[0]) flowEls[0].textContent = "0.00%";
+
+    container.appendChild(newCard);
+    updateRankings();
+}
+
+// 删除卡片
+function removeCard(btn) {
+    const container = document.getElementById('card-container');
+    if (container.children.length > 1) {
+        btn.closest('.gradient-card').remove();
+        updateRankings();
+    }
+}
+
+// 导出图片（完全参照参考文件：data-html2canvas-ignore自动隐藏按钮）
+async function exportIntraday() {
+    const area = document.getElementById('capture-area');
+    const btn = event.target;
+    const originalText = btn.innerText;
+
+    btn.innerText = "生成中...";
+    btn.disabled = true;
+
+    try {
+        // html2canvas 会自动忽略带有 data-html2canvas-ignore="true" 的元素
+        const canvas = await html2canvas(area, {
+            backgroundColor: '#08090f',
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            onclone: function(doc) {
+                const s = doc.createElement('style');
+                s.textContent = `
+                    #capture-area { background-color: #08090f !important; }
+                    .gradient-card {
+                        background: linear-gradient(160deg, #1a1c2e 0%, #0d0f1a 100%) !important;
+                        border-width: 2px !important;
+                        border-style: solid !important;
+                    }
+                    .border-red-500\\/40 { border-color: rgba(239,68,68,0.4) !important; }
+                    .border-blue-500\\/40 { border-color: rgba(59,130,246,0.4) !important; }
+                    .border-green-500\\/40 { border-color: rgba(34,197,94,0.4) !important; }
+                    .border-purple-500\\/40 { border-color: rgba(168,85,247,0.4) !important; }
+                    .border-yellow-500\\/40 { border-color: rgba(234,179,8,0.4) !important; }
+                    .border-pink-500\\/40 { border-color: rgba(236,72,153,0.4) !important; }
+                    .pcs-data-cell {
+                        background: rgba(0,0,0,0.2) !important;
+                        border: 1px solid rgba(255,255,255,0.05) !important;
+                    }
+                    .pcs-data-label { color: #6b7280 !important; font-size: 10px !important; }
+                    .value-up { color: #ff4d4d !important; }
+                    .value-down { color: #00fa9a !important; }
+                    .value-neutral { color: #ffffff !important; }
+                    .value-gold { color: #ffcc00 !important; text-shadow: 0 0 10px rgba(255,204,0,0.3) !important; }
+                    .text-white { color: #ffffff !important; }
+                `;
+                doc.head.appendChild(s);
+            }
+        });
+
+        const link = document.createElement('a');
+        link.download = `盘中机构监控_${new Date().getTime()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    } catch (err) {
+        console.error("导出失败:", err);
+    } finally {
+        btn.innerText = originalText;
+        btn.disabled = false;
+    }
+}
+
+// 页面加载时初始化涨幅颜色
+document.querySelectorAll('.change-color').forEach(el => handlePriceColor(el));
+</script>
+</body>
+</html>
