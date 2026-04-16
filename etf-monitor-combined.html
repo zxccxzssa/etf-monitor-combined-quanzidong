@@ -928,28 +928,30 @@ async function loadIntradayData() {
     const data = await fetchWithCors(`${ETF_API_BASE}/etf/realtime_change`, { headers });
     const rawList = data?.data?.realtime_list1 || [];
     
-    // 第一步：收集指数名，用于后续查涨幅
-    const indexNames = rawList.map(item => item.index_name || '');
+    // 第一步：收集指数代码，用于后续查涨幅
+    const indexCodes = rawList.map(item => item.index_code || '');
     
     // 第二步：批量查涨幅（一次性查所有指数的实时涨跌幅）
     let changeMap = {};
-    if (indexNames.length > 0) {
+    if (indexCodes.length > 0) {
         try {
             const today = new Date().toISOString().slice(0, 10);
             const changeData = await fetchWithCors(`${ETF_API_BASE}/etf/batch_index_change`, {
                 method: 'POST',
                 headers: { ...headers, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ codes: indexNames, date: today })
+                body: JSON.stringify({ codes: indexCodes, date: today })
             });
-            for (const c of (changeData?.data?.list || [])) {
-                if (c.index_name) changeMap[c.index_name] = c;
+            // batch_index_change 返回格式: {"000300.SH": 0.8937, "399006.SZ": 2.6618}
+            const data = changeData?.data || {};
+            for (const code of Object.keys(data)) {
+                changeMap[code] = { index_change: data[code] };
             }
         } catch (e) { /* 涨幅获取失败不影响主体数据 */ }
     }
     
     // 第三步：组装完整数据
     intradayInflowList = rawList.map((item, i) => {
-        const ch = changeMap[item.index_name] || {};
+        const ch = changeMap[item.index_code] || {};
         return {
             rank: i + 1,
             name: item.index_name || '',
@@ -1119,6 +1121,10 @@ function confirmIntradaySelection() {
     // 填充 ETF 名
     const titleEl = card.querySelector('h3');
     if (titleEl) titleEl.textContent = etfName && !etfName.startsWith('（') ? etfName : item.name;
+
+    // 填充指数名（副标题）
+    const subtitleEl = card.querySelector('.text-gray-500.text-xs.font-bold.mb-1.tracking-wider');
+    if (subtitleEl) subtitleEl.textContent = item.name;
 
     // 填充涨幅
     const changeEl = card.querySelector('.change-color');
