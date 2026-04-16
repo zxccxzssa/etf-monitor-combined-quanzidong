@@ -657,6 +657,7 @@ function parseYesterdayItem(item, rank) {
         consecutiveDays: String(consecutive_days),
         p7: p7 > 0 ? `+${p7.toFixed(2)}%` : `${p7.toFixed(2)}%`,
         p30: p30 > 0 ? `+${p30.toFixed(2)}%` : `${p30.toFixed(2)}%`,
+        changePct: index_change,
     };
 }
 
@@ -755,7 +756,11 @@ async function handleYesterdaySelect(idx) {
         const btn = document.getElementById('yesterdayConfirmBtn');
         btn.disabled = true;
         btn.textContent = '⏳ 生成评语中...';
-        fetchAIMComment(item.flow, item.p7, item.p30, item.badge || '流入').then(comment => {
+        fetchAIMComment(
+            item.flow, item.p7, item.p30,
+            item.badge || '流入',
+            matched[0].name, item.indexName
+        ).then(comment => {
             yesterdayAICachedComment = comment;
             updateYesterdayConfirmBtn();
         });
@@ -775,16 +780,7 @@ function updateYesterdayConfirmBtn() {
 let yesterdayAICachedComment = '';
 let intradayAICachedComment = '';
 
-async function fetchAIMComment(flow, p7, p30, inflowStatus) {
-    const prompt = `根据以下基金资金数据，生成一段20字以内的简短评语（必须纯文字，不要emoji，不要换行，不要加粗）：
-
-今日流入：${flow}
-7日变动：${p7}
-30日变动：${p30}
-流入状态：${inflowStatus}
-
-请直接输出评语内容，格式要求：纯文本，不要任何格式符号。`;
-
+async function fetchAIMComment(flow, p7, p30, inflowStatus, etfName, indexName) {
     const AI_PROXY = 'https://ai-comment-proxy.zhongjw.workers.dev';
     const TIMEOUT_MS = 8000;
 
@@ -795,7 +791,14 @@ async function fetchAIMComment(flow, p7, p30, inflowStatus) {
         const resp = await fetch(AI_PROXY, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt }),
+            body: JSON.stringify({
+                指数: indexName,
+                ETF: etfName,
+                今日流入: flow,
+                '7日变动': p7,
+                '30日变动': p30,
+                流入状态: inflowStatus,
+            }),
             signal: controller.signal
         });
         clearTimeout(timer);
@@ -1030,7 +1033,9 @@ async function handleIntradaySelect(idx) {
             (item.netBuy > 0 ? '+' : '') + item.netBuy.toFixed(2) + '亿份',
             p7,
             (item.flowPct > 0 ? '+' : '') + item.flowPct.toFixed(2) + '%',
-            '盘中实时'
+            '盘中实时',
+            matched[0].name,
+            item.name
         ).then(comment => {
             intradayAICachedComment = comment;
             updateIntradayConfirmBtn();
