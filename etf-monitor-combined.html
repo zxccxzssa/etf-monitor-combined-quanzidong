@@ -757,9 +757,10 @@ async function handleYesterdaySelect(idx) {
         btn.disabled = true;
         btn.textContent = '⏳ 生成评语中...';
         fetchAIMComment(
+            item.indexName,
+            matched[0].name,
             item.flow, item.p7, item.p30,
-            item.badge || '流入',
-            matched[0].name, item.indexName
+            item.badge || '流入'
         ).then(comment => {
             yesterdayAICachedComment = comment;
             updateYesterdayConfirmBtn();
@@ -780,7 +781,8 @@ function updateYesterdayConfirmBtn() {
 let yesterdayAICachedComment = '';
 let intradayAICachedComment = '';
 
-async function fetchAIMComment(flow, p7, p30, inflowStatus, etfName, indexName) {
+// ── 昨日视图 AI 评语 ──
+async function fetchAIMComment(indexName, etfName, flow, p7, p30, inflowStatus) {
     const AI_PROXY = 'https://ai-comment-proxy.zhongjw.workers.dev';
     const TIMEOUT_MS = 8000;
 
@@ -812,6 +814,42 @@ async function fetchAIMComment(flow, p7, p30, inflowStatus, etfName, indexName) 
         return comment || '';
     } catch (e) {
         console.warn('[AI评语] 请求失败，跳过评语:', e.message);
+        return '';
+    }
+}
+
+// ── 盘中视图 AI 评语 ──
+async function fetchIntradayAIComment(indexName, etfName, changePct, netBuy, inflow) {
+    const AI_PROXY = 'https://ai-comment-proxy.zhongjw.workers.dev';
+    const TIMEOUT_MS = 8000;
+
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+        const resp = await fetch(AI_PROXY, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                指数: indexName,
+                ETF: etfName,
+                涨跌幅: changePct,
+                净申购: netBuy,
+                流入: inflow,
+            }),
+            signal: controller.signal
+        });
+        clearTimeout(timer);
+
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        const reply = json?.reply || json?.data?.reply || '';
+        let comment = reply.trim();
+        comment = comment.replace(/```[\s\S]*?```/g, '').replace(/[*_~`#]/g, '').trim();
+        if (comment) console.log('[盘中AI评语] 获取成功:', comment);
+        return comment || '';
+    } catch (e) {
+        console.warn('[盘中AI评语] 请求失败，跳过评语:', e.message);
         return '';
     }
 }
@@ -1028,14 +1066,31 @@ async function handleIntradaySelect(idx) {
         const btn = document.getElementById('intradayConfirmBtn');
         btn.disabled = true;
         btn.textContent = '⏳ 生成评语中...';
-        const p7 = (item.changePct > 0 ? '+' : '') + item.changePct.toFixed(2) + '%';
-        fetchAIMComment(
-            (item.netBuy > 0 ? '+' : '') + item.netBuy.toFixed(2) + '亿份',
-            p7,
-            (item.flowPct > 0 ? '+' : '') + item.flowPct.toFixed(2) + '%',
-            '盘中实时',
+
+        // 如果当天盘中数据为空，回退取昨日数据
+        let aiChangePct = item.changePct;
+        let aiNetBuy = item.netBuy;
+        let aiInflow = item.flowPct;
+        if (item.changePct === 0 && item.netBuy === 0 && typeof yesterdayInflowList !== 'undefined') {
+            const yItem = yesterdayInflowList.find(y => y.indexName === item.name);
+            if (yItem) {
+                aiChangePct = parseFloat(yItem.p7) || 0;
+                const yFlow = parseFloat(yItem.flow) || 0;
+                aiNetBuy = yFlow;
+                aiInflow = parseFloat(yItem.flowPercent) || 0;
+            }
+        }
+
+        const changePctStr = aiChangePct > 0 ? `+${aiChangePct.toFixed(2)}%` : `${aiChangePct.toFixed(2)}%`;
+        const netBuyStr = aiNetBuy > 0 ? `+${aiNetBuy.toFixed(2)}亿` : `${aiNetBuy.toFixed(2)}亿`;
+        const inflowStr = aiInflow > 0 ? `+${aiInflow.toFixed(2)}%` : `${aiInflow.toFixed(2)}%`;
+
+        fetchIntradayAIComment(
+            item.name,
             matched[0].name,
-            item.name
+            changePctStr,
+            netBuyStr,
+            inflowStr
         ).then(comment => {
             intradayAICachedComment = comment;
             updateIntradayConfirmBtn();
