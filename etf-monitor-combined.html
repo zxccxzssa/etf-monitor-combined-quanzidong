@@ -783,7 +783,7 @@ let intradayAICachedComment = '';
 
 // ── 昨日视图 AI 评语 ──
 async function fetchAIMComment(indexName, etfName, flow, p7, p30, inflowStatus) {
-    const AI_PROXY = 'https://ai-comment-proxy.zhongjw.workers.dev';
+    const AI_PROXY = 'https://1422949052-gof6er6l1a.ap-shanghai.tencentscf.com';
     const TIMEOUT_MS = 8000;
 
     try {
@@ -820,7 +820,7 @@ async function fetchAIMComment(indexName, etfName, flow, p7, p30, inflowStatus) 
 
 // ── 盘中视图 AI 评语 ──
 async function fetchIntradayAIComment(indexName, etfName, changePct, netBuy, inflow) {
-    const AI_PROXY = 'https://ai-comment-proxy.zhongjw.workers.dev';
+    const AI_PROXY = 'https://1422949052-gof6er6l1a.ap-shanghai.tencentscf.com';
     const TIMEOUT_MS = 8000;
 
     try {
